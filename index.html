@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'sha256-MPL+ckHm4EIdkcTqdm2Nwi8OCa3w68Zl+vNmbiXSW7E='; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hoon Radar</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Hoon Radar">
+<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #111213; color: #eceeef; font: 400 16px/24px -apple-system, system-ui, "Segoe UI", sans-serif }
+main { box-sizing: border-box; width: min(408px, 100%); padding: 24px; display: grid; gap: 16px }
+b { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 600 }
+img { border-radius: 12px }
+p { margin: 0; color: #a9afb3 }
+div { display: grid; gap: 16px; justify-items: start }
+div[hidden] { display: none }
+button { min-height: 44px; padding: 0 20px; border: 1px solid rgba(236, 238, 239, .16); border-radius: 10px; background: #232527; color: inherit; font: inherit; font-weight: 500 }
+@media (prefers-color-scheme: light) { body { background: #f5f6f6; color: #17191a } p { color: #4c5357 } button { background: #fff; border-color: rgba(17, 18, 19, .16) } }
+</style>
+</head>
+<body>
+<main>
+<b><img src="icon-180.png" width="56" height="56" alt="">Hoon Radar</b>
+<p id="state" role="status">Loading the app</p>
+<div id="slow" hidden><p lang="th"></p><button type="button">Try again</button></div>
+</main>
+<script>
+// The whole app is one file beside this page. The service worker (sw.js) unpacks it onto the
+// phone, and from then on every start gets the app from there and never sees this page again.
+(function () {
+  var LONG = 20; // seconds
+  var SLOW = 'ตรวจดูอินเทอร์เน็ต แล้วรออีกสักครู่หรือลองใหม่';
+  var NONE = 'เบราว์เซอร์นี้เก็บแอปไว้ในเครื่องไม่ได้ เปิดลิงก์นี้ใน Safari แบบปกติ ไม่ใช่ Private Browsing';
+  var KEY = 'hr-loads';
+  var slow = document.getElementById('slow');
+  /** over: nothing more will come by itself. */
+  function say(text, over) {
+    if (over) document.getElementById('state').textContent = 'Could not load the app';
+    slow.firstChild.textContent = text;
+    slow.hidden = false;
+  }
+  /** Reloading by itself comes to an end when it does not help. */
+  function again() {
+    var x = [0, 0];
+    try { x = JSON.parse(sessionStorage.getItem(KEY)) || x; } catch (e) { /* counted anew */ }
+    if (Date.now() - x[1] > 60000) x = [0, 0];
+    if (x[0] >= 2) return say(SLOW, true);
+    try { sessionStorage.setItem(KEY, JSON.stringify([x[0] + 1, Date.now()])); } catch (e) { return say(NONE, true); }
+    location.reload();
+  }
+  function here() {
+    return caches.match('now', { cacheName: 'hoon-radar-now' }).then(function (x) { return x && x.text(); }).then(function (id) {
+      return id && caches.match('b/' + id + '/start.html', { cacheName: 'hoon-radar-' + id });
+    });
+  }
+  /** Resolves when a service worker is at work and the newest one has everything, or has given up. */
+  function active(place) {
+    return new Promise(function (resolve, reject) {
+      var w = place.installing || place.waiting || place.active;
+      function see() {
+        if (w.state === 'activated' || (w.state === 'installed' && place.active)) resolve();
+        else if (w.state === 'redundant') reject(new Error('not taken'));
+      }
+      w.addEventListener('statechange', see);
+      see();
+    });
+  }
+  /** A website that was put up by hand may lack a file. */
+  function missing() {
+    return Promise.all(['sw.js', 'app.json'].map(function (name) {
+      return fetch(name, { method: 'HEAD', cache: 'no-cache' }).then(function (r) { return r.status === 404 && name; }, function () { return false; });
+    })).then(function (all) { return all.filter(Boolean).join(', '); });
+  }
+  slow.lastChild.onclick = function () {
+    // Everything of the app goes, and comes again. What the user has made is kept elsewhere.
+    var gone = [];
+    if (navigator.serviceWorker) gone.push(navigator.serviceWorker.getRegistrations().then(function (all) { return Promise.all(all.map(function (r) { return r.unregister(); })); }));
+    if (self.caches) gone.push(caches.keys().then(function (all) { return Promise.all(all.filter(function (k) { return k.indexOf('hoon-radar-') === 0; }).map(function (k) { return caches.delete(k); })); }));
+    try { sessionStorage.removeItem(KEY); } catch (e) { /* nothing was counted */ }
+    var go = function () { location.reload(); };
+    setTimeout(go, 3000);
+    Promise.all(gone).then(go, go);
+  };
+  if (!navigator.serviceWorker || !self.caches) return say(NONE, true);
+  setTimeout(function () { say(SLOW); }, LONG * 1000);
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(active).then(here).then(function (x) {
+    if (x) again();
+    else say(SLOW, true);
+  }).catch(function (e) {
+    console.warn(e);
+    // Is a file not there, did the way here fail, or does this browser keep nothing at all?
+    missing().then(function (names) {
+      if (names) return say('บนเว็บยังไม่มีไฟล์ ' + names + ' อัปโหลดให้ครบทั้ง 4\u00a0ไฟล์ แล้วรอ 2\u00a0นาทีก่อนลองใหม่', true);
+      caches.open('hoon-radar-try').then(function () { return caches.delete('hoon-radar-try'); }).then(function () { say(SLOW, true); }, function () { say(NONE, true); });
+    });
+  });
+})();
+</script>
+</body>
+</html>
