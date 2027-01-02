@@ -1,6 +1,6 @@
 // Keeps the files of the app on the phone, so that it opens at once and without the internet.
 // Every version has a folder of its own. Prices are never kept here.
-const BUILD = '1942cf46e2';
+const BUILD = '28ab241f01';
 const FILES = [];
 const PACK = 'app.json'; // the one file that holds all of them, on a website of few files
 const BOX = `hoon-radar-${BUILD}`;
